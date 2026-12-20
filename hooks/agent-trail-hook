@@ -10,11 +10,12 @@
 #      the same arguments and input, and returns its exit status. A global
 #      core.hooksPath would otherwise disable those hooks.
 #   2. After `post-commit` and `post-rewrite` only, runs `agent-trail git-hook`
-#      to append one JSON line to the local file in $AGENT_TRAIL_EVENTS:
+#      to append one JSON line to a local file ($AGENT_TRAIL_EVENTS, or
+#      ~/.local/state/agent-trail/events.jsonl if that directory exists):
 #      the commit hash, ref, repository path and the AI agent session ID found
 #      in the environment (Claude Code, Codex, ...). Nothing is sent over the
 #      network, and commits, messages and exit statuses are never changed.
-#      Without $AGENT_TRAIL_EVENTS (or $SESSIONDEX_EVENTS) nothing is recorded.
+#      Without either, nothing is recorded.
 #
 # To bypass it for one command: AGENT_TRAIL_DISABLE=1 git commit ...
 # To remove it: git config --global --unset core.hooksPath

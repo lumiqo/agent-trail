@@ -9,11 +9,12 @@
 # What it does:
 #   It runs the real CLI below with the same arguments, input, output and exit
 #   status. Only for a non-interactive `issue create` inside an agent session,
-#   and only when $AGENT_TRAIL_EVENTS (or $SESSIONDEX_EVENTS) names a file, the
-#   Go program `agent-trail` (built from the repository above) watches stdout
-#   for the new issue URL and appends one JSON line with that URL and the
-#   session ID to the file. Nothing is sent over the network by agent-trail,
-#   and arguments and output are never changed.
+#   and only when $AGENT_TRAIL_EVENTS names a file or the directory
+#   ~/.local/state/agent-trail exists (see the README), the Go program
+#   `agent-trail` (built from the repository above) watches stdout for the new
+#   issue URL and appends one JSON line with that URL and the session ID to
+#   the file. Nothing is sent over the network by agent-trail, and arguments
+#   and output are never changed.
 #
 # Real CLIs (override with an absolute path):
 #   gh: $AGENT_TRAIL_REAL_GH, default /usr/bin/gh

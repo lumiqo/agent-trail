@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"syscall"
 	"time"
 )
@@ -29,11 +30,28 @@ type Event struct {
 }
 
 // eventsPath prefers AGENT_TRAIL_EVENTS and accepts the older SESSIONDEX_EVENTS.
+// Otherwise it uses $XDG_STATE_HOME/agent-trail/events.jsonl (default
+// ~/.local/state/agent-trail/events.jsonl), but only when that directory
+// already exists: creating the directory is what turns recording on.
 func eventsPath(get func(string) string) JSONL {
-	if p := get("AGENT_TRAIL_EVENTS"); p != "" {
-		return JSONL(p)
+	for _, key := range []string{"AGENT_TRAIL_EVENTS", "SESSIONDEX_EVENTS"} {
+		if p := get(key); p != "" {
+			return JSONL(p)
+		}
 	}
-	return JSONL(get("SESSIONDEX_EVENTS"))
+	state := get("XDG_STATE_HOME")
+	if !filepath.IsAbs(state) {
+		if home := get("HOME"); filepath.IsAbs(home) {
+			state = filepath.Join(home, ".local", "state")
+		} else {
+			return ""
+		}
+	}
+	dir := filepath.Join(state, "agent-trail")
+	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
+		return ""
+	}
+	return JSONL(filepath.Join(dir, "events.jsonl"))
 }
 
 func session(get func(string) string) Event {

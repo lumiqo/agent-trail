@@ -122,3 +122,31 @@ func TestGitHook(t *testing.T) {
 		t.Fatalf("local post-rewrite got %q %v", data, err)
 	}
 }
+
+func TestEventsPath(t *testing.T) {
+	home := t.TempDir()
+	env := map[string]string{"HOME": home}
+	get := func(k string) string { return env[k] }
+	if p := eventsPath(get); p != "" {
+		t.Fatalf("recording without the state directory: %q", p)
+	}
+	dir := filepath.Join(home, ".local", "state", "agent-trail")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if p := eventsPath(get); string(p) != filepath.Join(dir, "events.jsonl") {
+		t.Fatalf("default %q", p)
+	}
+	env["XDG_STATE_HOME"] = filepath.Join(home, "state")
+	if p := eventsPath(get); p != "" {
+		t.Fatalf("XDG_STATE_HOME ignored: %q", p)
+	}
+	env["SESSIONDEX_EVENTS"] = "/old"
+	if p := eventsPath(get); p != "/old" {
+		t.Fatalf("SESSIONDEX_EVENTS ignored: %q", p)
+	}
+	env["AGENT_TRAIL_EVENTS"] = "/new"
+	if p := eventsPath(get); p != "/new" {
+		t.Fatalf("AGENT_TRAIL_EVENTS ignored: %q", p)
+	}
+}

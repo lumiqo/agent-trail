@@ -5,7 +5,7 @@ A small tool that records which AI agent session (Claude Code, Codex, ...) creat
 [Lumiqot](https://github.com/lumiqo/lumiqot-linux) installs the launcher from this repository as `~/.local/bin/gh` and `~/.local/bin/gt`. If you came here to check an unfamiliar `gh` / `gt`, this README and [launcher/agent-trail-cli](launcher/agent-trail-cli) explain everything it does.
 
 - **It does not change behavior.** The real CLI and Git get the same arguments, input, output and exit status. Arguments, output, commits and messages are never rewritten.
-- **It sends nothing anywhere.** Records go only to the local file named by `AGENT_TRAIL_EVENTS`. Without it, nothing is recorded.
+- **It sends nothing anywhere.** Records go only to a local file: `AGENT_TRAIL_EVENTS`, or `~/.local/state/agent-trail/events.jsonl` when that directory exists. Without either, nothing is recorded.
 - **It can be bypassed or removed.** With `AGENT_TRAIL_DISABLE=1`, the launcher execs the real CLI directly and the hooks only run the repository's own hooks.
 
 | Component | Role |
@@ -23,7 +23,7 @@ go build -o agent-trail .
 
 ## Events file and session ID
 
-Records are appended, one JSON object per line, to the regular file named by `AGENT_TRAIL_EVENTS` (or the older `SESSIONDEX_EVENTS`). A new file is created with mode 0600; parent directories are not created. Symbolic links are refused. Records contain session IDs and local paths, so choose a location only you can access.
+Records are appended, one JSON object per line, to the regular file named by `AGENT_TRAIL_EVENTS` (or the older `SESSIONDEX_EVENTS`). When neither is set, the file is `$XDG_STATE_HOME/agent-trail/events.jsonl` (by default `~/.local/state/agent-trail/events.jsonl`), but only if that `agent-trail` directory already exists, so creating the directory turns recording on and removing it turns recording off. A new file is created with mode 0600; parent directories are not created. Symbolic links are refused. Records contain session IDs and local paths, so choose a location only you can access.
 
 `session_id` is the first non-empty value of `LUMIQOT_SESSION_ID`, `CLAUDE_CODE_SESSION_ID`, `CODEX_THREAD_ID` and `CODEX_SESSION_ID`. `session_provider` is `LUMIQOT_SESSION_PROVIDER`, or `claude` / `codex` when the ID comes from a tool-specific variable. `session_host` is `LUMIQOT_SESSION_HOST`. Unknown values are empty strings. `host` and `cwd` are the host name and working directory at run time, and `time` is when the record was made (UTC, RFC 3339).
 
