@@ -1,27 +1,33 @@
 #!/usr/bin/env bash
-# agent-trail launcher for gh / gt -- https://github.com/lumiqo/agent-trail
+# agent-trail launcher for gh / gt / mise / just -- https://github.com/lumiqo/agent-trail
 #
-# Why `gh` / `gt` is this script:
-#   Lumiqot installs this file as ~/.local/bin/gh and ~/.local/bin/gt so that
+# Why `gh`, `gt`, `mise` or `just` is this script:
+#   Lumiqot installs this file under those names in ~/.local/bin so that
 #   issues created by AI agent sessions (Claude Code, Codex, ...) can be traced
-#   back to the session that created them.
+#   back to the session that created them, and so that mise tasks and just
+#   recipes record whether they are running and what they print.
 #
 # What it does:
 #   It runs the real CLI below with the same arguments, input, output and exit
-#   status. Only for a non-interactive `issue create` inside an agent session,
-#   and only when $AGENT_TRAIL_EVENTS names a file or the directory
-#   ~/.local/state/agent-trail exists (see the README), the Go program
-#   `agent-trail` (built from the repository above) watches stdout for the new
-#   issue URL and appends one JSON line with that URL and the session ID to
-#   the file. Nothing is sent over the network by agent-trail, and arguments
-#   and output are never changed.
+#   status. Arguments and output are never changed, and nothing is sent over
+#   the network. The Go program `agent-trail` (built from the repository
+#   above) only records, to local files (see the README):
+#   - gh / gt: for a non-interactive `issue create` inside an agent session,
+#     when $AGENT_TRAIL_EVENTS names a file or ~/.local/state/agent-trail
+#     exists, one JSON line with the new issue URL and the session ID.
+#   - mise / just: for `mise run` and just recipes, when $AGENT_TRAIL_RUNS or
+#     ~/.local/state/agent-trail/runs exists, the command's state and a copy
+#     of its output under that directory. The command gets a pseudo-terminal
+#     when the caller has one, and pipes otherwise ($AGENT_TRAIL_TTY).
 #
 # Real CLIs (override with an absolute path):
-#   gh: $AGENT_TRAIL_REAL_GH, default /usr/bin/gh
-#   gt: $AGENT_TRAIL_REAL_GT, default ~/.local/share/lumiqot/worker/managed-gitea/bin/gt
+#   gh:   $AGENT_TRAIL_REAL_GH, default /usr/bin/gh
+#   gt:   $AGENT_TRAIL_REAL_GT, default ~/.local/share/lumiqot/worker/managed-gitea/bin/gt
+#   mise: $AGENT_TRAIL_REAL_MISE, default the next `mise` in PATH after this launcher
+#   just: $AGENT_TRAIL_REAL_JUST, default the next `just` in PATH after this launcher
 #
 # To bypass it for one command: AGENT_TRAIL_DISABLE=1 gh ...  (or run the real CLI)
-# To remove it: delete the ~/.local/bin/gh and ~/.local/bin/gt symlinks.
+# To remove it: delete the ~/.local/bin/gh, gt, mise and just symlinks.
 set -eu
 cli=${0##*/}
 case "$cli" in
@@ -29,7 +35,24 @@ case "$cli" in
         export AGENT_TRAIL_REAL_GH=$real ;;
     gt) real=${AGENT_TRAIL_REAL_GT:-${SESSIONDEX_REAL_GT:-$HOME/.local/share/lumiqot/worker/managed-gitea/bin/gt}}
         export AGENT_TRAIL_REAL_GT=$real ;;
-    *) echo "agent-trail: invoke as gh or gt" >&2; exit 126 ;;
+    mise|just)
+        var=AGENT_TRAIL_REAL_${cli^^}
+        real=${!var:-}
+        if [[ -z $real ]]; then
+            self=$(readlink -f -- "$0")
+            while IFS= read -r candidate; do
+                if [[ $candidate == /* && $(readlink -f -- "$candidate") != "$self" ]]; then
+                    real=$candidate
+                    break
+                fi
+            done < <(type -aP -- "$cli" || true)
+            if [[ -z $real ]]; then
+                echo "$cli: command not found" >&2
+                exit 127
+            fi
+        fi
+        export "$var=$real" ;;
+    *) echo "agent-trail: invoke as gh, gt, mise or just" >&2; exit 126 ;;
 esac
 # The Go program checks for itself, but this launcher is a separate file.
 if [[ "$real" -ef "$0" ]]; then

@@ -18,6 +18,7 @@ type Event struct {
 	CLI         string    `json:"cli"`
 	Action      string    `json:"action"`
 	IssueURL    string    `json:"issue_url,omitempty"`
+	RunID       string    `json:"run_id,omitempty"` // task.run
 
 	// git.commit and git.rewrite
 	Repo      string `json:"repo,omitempty"`
@@ -39,13 +40,9 @@ func eventsPath(get func(string) string) JSONL {
 			return JSONL(p)
 		}
 	}
-	state := get("XDG_STATE_HOME")
-	if !filepath.IsAbs(state) {
-		if home := get("HOME"); filepath.IsAbs(home) {
-			state = filepath.Join(home, ".local", "state")
-		} else {
-			return ""
-		}
+	state := stateHome(get)
+	if state == "" {
+		return ""
 	}
 	dir := filepath.Join(state, "agent-trail")
 	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
