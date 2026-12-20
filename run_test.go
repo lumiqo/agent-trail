@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -197,7 +198,7 @@ func TestRecordTTY(t *testing.T) {
 		t.Fatalf("%q %v", out, err)
 	}
 	dir, r := h.only()
-	if !r.TTY || r.Source != "taskdex" || r.Task != "lumiqot:hello" || *r.ExitStatus != 0 {
+	if !r.TTY || r.Source != "taskdex" || r.Task != "lumiqot:hello" || *r.ExitStatus != 0 || r.PGID != r.PID {
 		t.Fatalf("%+v", r)
 	}
 	if log := h.log(dir); log != string(out) {
@@ -358,5 +359,70 @@ func TestLauncherFindsRealCLI(t *testing.T) {
 	out, err = cmd.CombinedOutput()
 	if exitCode(err) != 127 || string(out) != "just: command not found\n" {
 		t.Fatalf("%q %v", out, err)
+	}
+}
+
+func alive(pid int) bool {
+	// A zombie still answers kill(0); count it as gone.
+	data, err := os.ReadFile(filepath.Join("/proc", strconv.Itoa(pid), "stat"))
+	if err != nil {
+		return false
+	}
+	fields := strings.Fields(string(data[strings.LastIndexByte(string(data), ')')+1:]))
+	return len(fields) > 0 && fields[0] != "Z"
+}
+
+func TestStopGroup(t *testing.T) {
+	h := newHarness(t)
+	cmd := h.command("agent-trail", "run", "--", "sh", "-c", `sleep 30 & echo "$!"; wait`)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true} // No controlling terminal.
+	stdout, _ := cmd.StdoutPipe()
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	line, err := bufio.NewReader(stdout).ReadString('\n')
+	if err != nil {
+		t.Fatal(err)
+	}
+	sleeper, _ := strconv.Atoi(strings.TrimSpace(line))
+	dir, r := h.only()
+	if r.RecorderPID != cmd.Process.Pid || r.PID == 0 || r.PGID != r.PID || !locked(dir) {
+		t.Fatalf("%+v", r)
+	}
+	if err := syscall.Kill(r.RecorderPID, syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	err = cmd.Wait()
+	if e, ok := err.(*exec.ExitError); !ok || e.Sys().(syscall.WaitStatus).Signal() != syscall.SIGTERM {
+		t.Fatal(err)
+	}
+	if _, r = h.only(); r.Signal != "SIGTERM" {
+		t.Fatalf("%+v", r)
+	}
+	for i := 0; alive(sleeper); i++ {
+		if i == 50 {
+			t.Fatal("the background process outlived the run")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+func TestKilledRecorderTakesCommand(t *testing.T) {
+	h := newHarness(t)
+	cmd := h.command("agent-trail", "run", "--", "sh", "-c", "echo started; exec sleep 30")
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	stdout, _ := cmd.StdoutPipe()
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	_, _ = bufio.NewReader(stdout).ReadString('\n')
+	_, r := h.only()
+	_ = cmd.Process.Kill()
+	_ = cmd.Wait()
+	for i := 0; alive(r.PID); i++ {
+		if i == 50 {
+			t.Fatal("the command outlived its recorder")
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
 }

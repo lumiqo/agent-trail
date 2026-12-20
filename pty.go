@@ -70,6 +70,17 @@ func isTerminal(fd uintptr) bool {
 	return err == nil
 }
 
+// controllingTerminal reports whether this process has a controlling
+// terminal. Without one, no process group can be stopped for reading from it.
+func controllingTerminal() bool {
+	f, err := os.OpenFile("/dev/tty", os.O_RDONLY|syscall.O_NOCTTY, 0)
+	if err != nil {
+		return false
+	}
+	f.Close()
+	return true
+}
+
 // foreground reports whether this process group owns the terminal on fd, so
 // changing its mode does not stop a background job with SIGTTOU.
 func foreground(fd uintptr) bool {

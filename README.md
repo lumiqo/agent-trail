@@ -113,12 +113,13 @@ Each run gets a directory `runs/<run id>/` (mode 0700). The run ID is the start 
 | `lock` | Locked with `flock` by the recorder for as long as it lives. |
 
 ```json
-{"version":1,"run_id":"20261220T050102Z-1a2b3c4d","source":"mise","task":"build","argv":["mise","run","build"],"cwd":"/work/repo","directory":"/work/repo","host":"worker","session_id":"s1","session_provider":"claude","session_host":"","pid":4242,"tty":false,"started_at":"2026-12-20T05:01:02Z","ended_at":"2026-12-20T05:02:03Z","exit_status":0}
+{"version":1,"run_id":"20261220T050102Z-1a2b3c4d","source":"mise","task":"build","argv":["mise","run","build"],"cwd":"/work/repo","directory":"/work/repo","host":"worker","session_id":"s1","session_provider":"claude","session_host":"","pid":4242,"pgid":4242,"recorder_pid":4241,"tty":false,"started_at":"2026-12-20T05:01:02Z","ended_at":"2026-12-20T05:02:03Z","exit_status":0}
 ```
 
 - **Running or not**: a run is running while its `lock` cannot be locked (`flock -n` fails). The lock is released by the kernel when the recorder exits for any reason, so a run whose `lock` is free and whose `run.json` has no `ended_at` was cut short, for example by `SIGKILL`. Process IDs are not used for this.
 - `source` is `mise`, `just`, or the `--source` given to `agent-trail run` (default `command`). `task` is the first task or recipe name in the arguments, when it can be told (empty for a default task). `directory` is where the runner starts: `-C` / `--cd` for mise, `-d` / `--working-directory` or the directory of `--justfile` for just, else `cwd`.
 - When it ends, `exit_status` is set, or `signal` (such as `SIGTERM`) when the command was killed by a signal. `error` is set when the command could not be started (exit status 127 or 126). `truncated` is set when the output passed 64 MiB; the rest is not logged but still forwarded.
+- `pid` is the command's process ID and `recorder_pid` the recorder's. `pgid` is set when the command leads its own process group (see below); it is then equal to `pid`. To stop a run, send a signal to `recorder_pid` while the run's `lock` is held: the recorder passes it on and records how the run ended. `taskdex stop` does this.
 - `parent_run_id` links a run started from inside another run, such as a `mise run` inside a task. The command gets its own ID in `AGENT_TRAIL_RUN_ID`.
 - With a session ID, one `task.run` line with `run_id` is also appended to the events file.
 - Finished runs older than 14 days (`AGENT_TRAIL_RUNS_KEEP_DAYS`) are removed when a new run starts.
@@ -138,6 +139,7 @@ Output can contain secrets. Directories are created with mode 0700 and files wit
 - With pipes, standard output and error stay separate and go where they would have gone; both are also written to `output.log` in the order they arrive. Standard input is inherited directly.
 - With a pseudo-terminal, output and errors are one stream, as on any terminal. The caller's terminal is put in raw mode while the command runs and is restored afterwards, its size is passed on when it changes, and the command runs in its own session. Ctrl-C reaches the command as on a normal terminal; Ctrl-Z stops the command but does not return to the shell, as with `script(1)`.
 - HUP, INT, QUIT, TERM, USR1 and USR2 sent to the recorder are forwarded to the command, and the recorder exits with the command's status, or by the same signal.
+- The command leads its own process group with a pseudo-terminal, and with pipes when the recorder has no controlling terminal (as when an agent runs it). Forwarded signals then go to the whole group, so processes the command started, such as the task a runner starts or a server left in the background, stop with it. With pipes, the command is also killed when the recorder dies, so a `SIGKILL` sent to the caller's process group still reaches it. With pipes on a terminal, the command stays in the caller's process group so it can still read from the terminal, and signals go to the command alone.
 - A process the command leaves behind, such as a server started in the background, can keep the output open after the command exits. After 200 ms the recorder hands that output to a detached `agent-trail drain` process and exits, so the caller is not kept waiting and the background process keeps its output, which also keeps going to `output.log`.
 
 ### Limitations

@@ -46,6 +46,8 @@ type Run struct {
 	SessionHost string     `json:"session_host"`
 	ParentRunID string     `json:"parent_run_id,omitempty"`
 	PID         int        `json:"pid,omitempty"`
+	PGID        int        `json:"pgid,omitempty"`
+	RecorderPID int        `json:"recorder_pid,omitempty"`
 	TTY         bool       `json:"tty"`
 	StartedAt   time.Time  `json:"started_at"`
 	EndedAt     *time.Time `json:"ended_at,omitempty"`
@@ -142,7 +144,8 @@ func record(runs string, o runOpts) int {
 	e := session(os.Getenv)
 	r := Run{Version: runVersion, RunID: id, Source: o.source, Task: o.task, Argv: o.argv,
 		SessionID: e.SessionID, Provider: e.Provider, SessionHost: e.SessionHost,
-		ParentRunID: os.Getenv("AGENT_TRAIL_RUN_ID"), TTY: useTTY(o.tty), StartedAt: start}
+		ParentRunID: os.Getenv("AGENT_TRAIL_RUN_ID"), TTY: useTTY(o.tty), StartedAt: start,
+		RecorderPID: os.Getpid()}
 	r.Host, _ = os.Hostname()
 	r.CWD, _ = os.Getwd()
 	r.Directory = r.CWD
@@ -157,7 +160,11 @@ func record(runs string, o runOpts) int {
 	cmd := exec.Command(o.path, o.argv[1:]...)
 	cmd.Args[0] = o.argv[0]
 	cmd.Env = append(os.Environ(), "AGENT_TRAIL_RUN_ID="+id)
-	var rio runIO = &pipeIO{log: log}
+	// The command leads its own process group whenever that cannot take the
+	// terminal away from it, so that stopping the run also stops the
+	// processes it started.
+	group := r.TTY || !controllingTerminal()
+	var rio runIO = &pipeIO{log: log, group: group}
 	if r.TTY {
 		rio = &ptyIO{log: log}
 	}
@@ -176,6 +183,9 @@ func record(runs string, o runOpts) int {
 		return code
 	}
 	r.PID = cmd.Process.Pid
+	if group {
+		r.PGID = r.PID
+	}
 	_ = writeRun(dir, r)
 	if sink := eventsPath(os.Getenv); sink != "" && e.SessionID != "" {
 		e.Host, e.CWD, e.Time = r.Host, r.CWD, start
@@ -183,7 +193,7 @@ func record(runs string, o runOpts) int {
 		_ = sink.Record(e)
 	}
 
-	status, err := wait(cmd)
+	status, err := wait(cmd, group)
 	rio.finish()
 	now := time.Now().UTC()
 	r.EndedAt, r.Truncated = &now, log.truncated()
@@ -276,8 +286,9 @@ func prune(runs string, now time.Time) {
 
 var forwarded = []os.Signal{syscall.SIGHUP, syscall.SIGINT, syscall.SIGQUIT, syscall.SIGTERM, syscall.SIGUSR1, syscall.SIGUSR2}
 
-// wait forwards signals to the started command until it exits.
-func wait(cmd *exec.Cmd) (syscall.WaitStatus, error) {
+// wait forwards signals to the started command, or to its process group when
+// it leads one, until it exits.
+func wait(cmd *exec.Cmd, group bool) (syscall.WaitStatus, error) {
 	signals := make(chan os.Signal, 8)
 	signal.Notify(signals, forwarded...)
 	defer signal.Stop(signals)
@@ -286,7 +297,9 @@ func wait(cmd *exec.Cmd) (syscall.WaitStatus, error) {
 	for {
 		select {
 		case sig := <-signals:
-			_ = cmd.Process.Signal(sig)
+			if !group || syscall.Kill(-cmd.Process.Pid, sig.(syscall.Signal)) != nil {
+				_ = cmd.Process.Signal(sig)
+			}
 		case err := <-done:
 			return cmd.ProcessState.Sys().(syscall.WaitStatus), err
 		}
@@ -434,6 +447,7 @@ func drain(args []string) {
 
 type pipeIO struct {
 	log     *capped
+	group   bool
 	streams []*stream
 }
 
@@ -447,6 +461,11 @@ func (p *pipeIO) start(cmd *exec.Cmd) error {
 		return err
 	}
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, outW, errW
+	if p.group {
+		// Outside its caller's process group, the command would outlive a
+		// SIGKILL sent to that group; this keeps it from doing so.
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true, Pdeathsig: syscall.SIGKILL}
+	}
 	err = cmd.Start()
 	outW.Close()
 	errW.Close()
