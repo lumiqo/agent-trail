@@ -31,6 +31,8 @@ func TestGitHook(t *testing.T) {
 	if fmt.Sscanf(string(version), "git version %d.%d", &major, &minor); major < 2 || major == 2 && minor < 54 {
 		t.Skipf("Git 2.54 or newer required, found %s", version)
 	}
+	// The positive hook tests need a repository outside /tmp.
+	t.Setenv("TMPDIR", "/var/tmp")
 	d := t.TempDir()
 	bin := filepath.Join(d, "agent-trail")
 	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
@@ -74,6 +76,17 @@ func TestGitHook(t *testing.T) {
 	must(nil, "init", "-q", "-b", "main")
 	must(nil, "remote", "add", "origin", "https://user:secret@example.invalid/a/b.git")
 	claude := []string{"CLAUDE_CODE_SESSION_ID=s1"}
+	tmp, err := os.MkdirTemp("/tmp", "hook-test-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(tmp)
+	must(nil, "-C", tmp, "init", "-q")
+	must(claude, "-C", tmp, "commit", "--allow-empty", "-qm", "ignored")
+	must(claude, "-C", tmp, "commit", "--allow-empty", "--amend", "-qm", "ignored again")
+	if _, err := os.Stat(events); !os.IsNotExist(err) {
+		t.Fatalf("unexpected events for /tmp: %v", err)
+	}
 
 	// The repository's own hooks keep working and can still block a commit.
 	local := filepath.Join(repo, ".git", "hooks")

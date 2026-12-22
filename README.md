@@ -77,6 +77,7 @@ git config --global hook.agent-trail-rewrite.event post-rewrite
 git config --global hook.agent-trail-rewrite.command '/path/to/agent-trail git-hook post-rewrite'
 ```
 
+- Both hooks skip repositories rooted at `/tmp` or anywhere below it.
 - Git runs these in addition to the repository's own hooks. `core.hooksPath` is not used, so `.git/hooks`, tools that install hooks there (`git lfs install`, pre-commit) and repositories with their own `core.hooksPath` (husky) work as usual and are recorded too.
 - To bypass recording for one command, set `AGENT_TRAIL_DISABLE=1`. To turn it off, set `hook.agent-trail-commit.enabled` and `hook.agent-trail-rewrite.enabled` to `false`, globally or in one repository.
 - `post-commit` records `git.commit` only when a session ID is present. Commits made by people are not recorded.

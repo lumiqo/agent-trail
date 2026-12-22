@@ -25,6 +25,9 @@ func gitHook(name string, args []string, stdin io.Reader) {
 	e.Host, _ = os.Hostname()
 	e.CWD, _ = os.Getwd()
 	e.Repo = git("rev-parse", "--show-toplevel")
+	if e.Repo == "/tmp" || strings.HasPrefix(e.Repo, "/tmp/") {
+		return
+	}
 	e.Remote = remote(git("remote", "get-url", "--push", "origin"))
 	switch name {
 	case "post-commit":
