@@ -6,13 +6,12 @@ A small tool that records which AI agent session (Claude Code, Codex, ...) creat
 
 - **It does not change behavior.** The real CLI and Git get the same arguments, input, output and exit status. Arguments, output, commits and messages are never rewritten.
 - **It sends nothing anywhere.** Records go only to local files: `AGENT_TRAIL_EVENTS`, or `~/.local/state/agent-trail/events.jsonl` when that directory exists, and for task runs `AGENT_TRAIL_RUNS`, or `~/.local/state/agent-trail/runs/` when that directory exists. Without them, nothing is recorded.
-- **It can be bypassed or removed.** With `AGENT_TRAIL_DISABLE=1`, the launcher execs the real CLI directly and the hooks only run the repository's own hooks.
+- **It can be bypassed or removed.** With `AGENT_TRAIL_DISABLE=1`, the launcher execs the real CLI directly and the hooks record nothing.
 
 | Component | Role |
 | --- | --- |
 | [launcher/agent-trail-cli](launcher/agent-trail-cli) | Bash launcher installed as `gh` / `gt` / `mise` / `just`. Picks the real CLI and execs `agent-trail`. |
 | `agent-trail` (the Go program in this directory) | Runs the real CLI, observes issue creation and records task runs. The `git-hook` subcommand records commits, and `run` records any command. |
-| [hooks/](hooks/) | Directory for a global `core.hooksPath`. Every hook name links to [hooks/agent-trail-hook](hooks/agent-trail-hook). |
 
 It builds with Go 1.22 or newer and the standard library only.
 
@@ -69,13 +68,17 @@ LUMIQOT_SESSION_ID=example "$bin/gt" --no-input issue create -R OWNER/REPO --tit
 
 ## Git hooks
 
-Set `hooks/` as the global `core.hooksPath` and place `agent-trail` in the parent directory of `hooks/` (or point `AGENT_TRAIL_BIN` to it).
+Define two hooks in the global Git configuration. This needs Git 2.54 or newer; older versions ignore the settings without a message, and nothing is recorded.
 
 ```sh
-git config --global core.hooksPath /path/to/hooks
+git config --global hook.agent-trail-commit.event post-commit
+git config --global hook.agent-trail-commit.command '/path/to/agent-trail git-hook post-commit'
+git config --global hook.agent-trail-rewrite.event post-rewrite
+git config --global hook.agent-trail-rewrite.command '/path/to/agent-trail git-hook post-rewrite'
 ```
 
-- Every hook first runs the repository's own `.git/hooks/NAME` with the same arguments and input, and returns its exit status. A global `core.hooksPath` would otherwise disable those hooks; hooks such as `pre-commit` can still stop a commit.
+- Git runs these in addition to the repository's own hooks. `core.hooksPath` is not used, so `.git/hooks`, tools that install hooks there (`git lfs install`, pre-commit) and repositories with their own `core.hooksPath` (husky) work as usual and are recorded too.
+- To bypass recording for one command, set `AGENT_TRAIL_DISABLE=1`. To turn it off, set `hook.agent-trail-commit.enabled` and `hook.agent-trail-rewrite.enabled` to `false`, globally or in one repository.
 - `post-commit` records `git.commit` only when a session ID is present. Commits made by people are not recorded.
 - `post-rewrite` (amend, rebase) records the old-to-new mapping as `git.rewrite`, with or without a session ID, so a recorded commit can be followed to the commit that is eventually pushed even after a rebase changes its hash. `patch_id` (`git patch-id --stable`) also allows matching by content.
 - The recorder's output is discarded and its failures are ignored.
@@ -89,9 +92,7 @@ git config --global core.hooksPath /path/to/hooks
 
 ### Limitations
 
-- A repository that sets its own `core.hooksPath` (husky, for example) overrides the global one, and its commits are not recorded.
 - Commits made by implementations that do not run hooks, such as libgit2 or JGit, are not recorded.
-- `reference-transaction` and `post-index-change` run very often, and `push-to-checkout` and `proc-receive` change Git's behavior just by existing, so they are not in `hooks/`. While the global `core.hooksPath` is set, a repository's own hooks with these names do not run.
 
 ## Task runs (mise / just / agent-trail run)
 

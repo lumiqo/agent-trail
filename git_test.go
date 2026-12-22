@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -24,24 +25,36 @@ func TestRemote(t *testing.T) {
 }
 
 func TestGitHook(t *testing.T) {
+	// Older Git ignores hooks defined in its configuration.
+	var major, minor int
+	version, _ := exec.Command("git", "version").Output()
+	if fmt.Sscanf(string(version), "git version %d.%d", &major, &minor); major < 2 || major == 2 && minor < 54 {
+		t.Skipf("Git 2.54 or newer required, found %s", version)
+	}
 	d := t.TempDir()
 	bin := filepath.Join(d, "agent-trail")
 	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
 		t.Fatalf("%v %s", err, out)
 	}
-	hooks, err := filepath.Abs("hooks")
-	if err != nil {
+	repo, events := filepath.Join(d, "repo"), filepath.Join(d, "events.jsonl")
+	config := filepath.Join(d, "gitconfig")
+	if err := os.WriteFile(config, []byte(`[hook "agent-trail-commit"]
+	event = post-commit
+	command = `+bin+` git-hook post-commit
+[hook "agent-trail-rewrite"]
+	event = post-rewrite
+	command = `+bin+` git-hook post-rewrite
+`), 0644); err != nil {
 		t.Fatal(err)
 	}
-	repo, events := filepath.Join(d, "repo"), filepath.Join(d, "events.jsonl")
 	env := append(os.Environ(),
-		"GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1",
+		"GIT_CONFIG_GLOBAL="+config, "GIT_CONFIG_NOSYSTEM=1",
 		"GIT_AUTHOR_NAME=a", "GIT_AUTHOR_EMAIL=a@example.invalid",
 		"GIT_COMMITTER_NAME=a", "GIT_COMMITTER_EMAIL=a@example.invalid",
 		"AGENT_TRAIL_BIN="+bin, "AGENT_TRAIL_EVENTS="+events, "SESSIONDEX_EVENTS=",
 		"LUMIQOT_SESSION_ID=", "CODEX_THREAD_ID=", "CODEX_SESSION_ID=", "CLAUDE_CODE_SESSION_ID=")
 	run := func(extra []string, args ...string) error {
-		cmd := exec.Command("git", append([]string{"-c", "core.hooksPath=" + hooks}, args...)...)
+		cmd := exec.Command("git", args...)
 		cmd.Dir, cmd.Env = repo, append(append([]string{}, env...), extra...)
 		out, err := cmd.CombinedOutput()
 		if err != nil {

@@ -15,7 +15,7 @@ import (
 
 const usage = `usage: gh|gt|mise|just [ARGS...]  (invoked through the launcher, see launcher/agent-trail-cli)
        agent-trail run [--source NAME] [--task NAME] [--tty auto|always|never] -- COMMAND [ARGS...]
-       agent-trail git-hook NAME [ARGS...]  (invoked by hooks/agent-trail-hook)`
+       agent-trail git-hook NAME [ARGS...]  (invoked by Git, see the README)`
 
 func main() {
 	cli := filepath.Base(os.Args[0])

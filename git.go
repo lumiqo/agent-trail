@@ -10,12 +10,14 @@ import (
 	"time"
 )
 
-// gitHook records which agent session made a commit. It only reads the
+// gitHook records which agent session made a commit. Git runs it as a hook
+// defined in its configuration (hook.NAME.event and hook.NAME.command, Git
+// 2.54 or newer), next to the repository's own hooks. It only reads the
 // repository and appends to the events file: it never changes the commit,
 // prints nothing and always exits 0, so Git behaves exactly as without it.
 func gitHook(name string, args []string, stdin io.Reader) {
 	sink := eventsPath(os.Getenv)
-	if sink == "" {
+	if sink == "" || os.Getenv("AGENT_TRAIL_DISABLE") == "1" {
 		return
 	}
 	e := session(os.Getenv)
