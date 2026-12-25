@@ -171,6 +171,17 @@ func record(runs string, o runOpts) int {
 	// Written before the command starts, so a reader that sees its output
 	// also finds the run; rewritten with the process ID once it is known.
 	_ = writeRun(dir, r)
+	// Caught from before the command starts, so that a signal sent as soon as
+	// the run is visible still reaches the command and the run gets its end.
+	// Ignored signals (nohup) wait until it has started: catching them earlier
+	// would keep the command from inheriting that they are ignored.
+	signals := make(chan os.Signal, 8)
+	for _, sig := range forwarded {
+		if !signal.Ignored(sig) {
+			signal.Notify(signals, sig)
+		}
+	}
+	defer signal.Stop(signals)
 	if err := rio.start(cmd); err != nil {
 		code := 126
 		if errors.Is(err, exec.ErrNotFound) || errors.Is(err, os.ErrNotExist) {
@@ -182,6 +193,7 @@ func record(runs string, o runOpts) int {
 		_ = writeRun(dir, r)
 		return code
 	}
+	signal.Notify(signals, forwarded...)
 	r.PID = cmd.Process.Pid
 	if group {
 		r.PGID = r.PID
@@ -193,7 +205,7 @@ func record(runs string, o runOpts) int {
 		_ = sink.Record(e)
 	}
 
-	status, err := wait(cmd, group)
+	status, err := wait(cmd, group, signals)
 	rio.finish()
 	now := time.Now().UTC()
 	r.EndedAt, r.Truncated = &now, log.truncated()
@@ -286,12 +298,9 @@ func prune(runs string, now time.Time) {
 
 var forwarded = []os.Signal{syscall.SIGHUP, syscall.SIGINT, syscall.SIGQUIT, syscall.SIGTERM, syscall.SIGUSR1, syscall.SIGUSR2}
 
-// wait forwards signals to the started command, or to its process group when
-// it leads one, until it exits.
-func wait(cmd *exec.Cmd, group bool) (syscall.WaitStatus, error) {
-	signals := make(chan os.Signal, 8)
-	signal.Notify(signals, forwarded...)
-	defer signal.Stop(signals)
+// wait forwards the caught signals to the started command, or to its process
+// group when it leads one, until it exits.
+func wait(cmd *exec.Cmd, group bool, signals <-chan os.Signal) (syscall.WaitStatus, error) {
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
 	for {

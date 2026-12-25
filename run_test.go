@@ -106,6 +106,22 @@ func (h *harness) only() (string, Run) {
 	return dir, r
 }
 
+// started waits for the only run to record its process ID, which can come after
+// the command's first output.
+func (h *harness) started() (string, Run) {
+	h.t.Helper()
+	for i := 0; ; i++ {
+		dir, r := h.only()
+		if r.PID != 0 {
+			return dir, r
+		}
+		if i == 1000 {
+			h.t.Fatalf("no process ID: %+v", r)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
 func (h *harness) log(dir string) string {
 	data, err := os.ReadFile(filepath.Join(dir, "output.log"))
 	if err != nil {
@@ -385,8 +401,8 @@ func TestStopGroup(t *testing.T) {
 		t.Fatal(err)
 	}
 	sleeper, _ := strconv.Atoi(strings.TrimSpace(line))
-	dir, r := h.only()
-	if r.RecorderPID != cmd.Process.Pid || r.PID == 0 || r.PGID != r.PID || !locked(dir) {
+	dir, r := h.started()
+	if r.RecorderPID != cmd.Process.Pid || r.PGID != r.PID || !locked(dir) {
 		t.Fatalf("%+v", r)
 	}
 	if err := syscall.Kill(r.RecorderPID, syscall.SIGTERM); err != nil {
@@ -407,6 +423,16 @@ func TestStopGroup(t *testing.T) {
 	}
 }
 
+func TestIgnoredSignalStaysIgnored(t *testing.T) {
+	h := newHarness(t)
+	run := h.command("agent-trail", "run", "--", "sh", "-c", "kill -HUP $$; echo survived")
+	cmd := exec.Command("/bin/sh", append([]string{"-c", `trap "" HUP; exec "$0" "$@"`, run.Path}, run.Args[1:]...)...)
+	cmd.Env, cmd.Dir = run.Env, run.Dir
+	if out, err := cmd.CombinedOutput(); err != nil || string(out) != "survived\n" {
+		t.Fatalf("%q %v", out, err)
+	}
+}
+
 func TestKilledRecorderTakesCommand(t *testing.T) {
 	h := newHarness(t)
 	cmd := h.command("agent-trail", "run", "--", "sh", "-c", "echo started; exec sleep 30")
@@ -416,7 +442,7 @@ func TestKilledRecorderTakesCommand(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, _ = bufio.NewReader(stdout).ReadString('\n')
-	_, r := h.only()
+	_, r := h.started()
 	_ = cmd.Process.Kill()
 	_ = cmd.Wait()
 	for i := 0; alive(r.PID); i++ {
